@@ -1,0 +1,292 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(uid) {
+      return isVerifiedUser() && request.auth.uid == uid;
+    }
+
+    function ownsProject(projectId) {
+      return isValidId(projectId)
+        && exists(/databases/$(database)/documents/researchProjects/$(projectId))
+        && get(/databases/$(database)/documents/researchProjects/$(projectId)).data.userId == request.auth.uid;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['userId', 'name', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'name', 'email', 'organization', 'createdAt', 'updatedAt'])
+        && data.userId == userId
+        && data.userId == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && (!('organization' in data) || (data.organization is string && data.organization.size() <= 120))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWeightsMap(w) {
+      return w is map
+        && w.keys().hasAll([
+          'marketAttractiveness',
+          'productDifferentiation',
+          'businessTraction',
+          'financialTransparency',
+          'teamLeadership',
+          'scalability',
+          'riskProfile'
+        ])
+        && w.keys().hasOnly([
+          'marketAttractiveness',
+          'productDifferentiation',
+          'businessTraction',
+          'financialTransparency',
+          'teamLeadership',
+          'scalability',
+          'riskProfile'
+        ])
+        && w.marketAttractiveness is number && w.marketAttractiveness >= 0 && w.marketAttractiveness <= 1
+        && w.productDifferentiation is number && w.productDifferentiation >= 0 && w.productDifferentiation <= 1
+        && w.businessTraction is number && w.businessTraction >= 0 && w.businessTraction <= 1
+        && w.financialTransparency is number && w.financialTransparency >= 0 && w.financialTransparency <= 1
+        && w.teamLeadership is number && w.teamLeadership >= 0 && w.teamLeadership <= 1
+        && w.scalability is number && w.scalability >= 0 && w.scalability <= 1
+        && w.riskProfile is number && w.riskProfile >= 0 && w.riskProfile <= 1;
+    }
+
+    function isValidResearchProject(data, projectId) {
+      return data.keys().hasAll([
+          'projectId', 'userId', 'title', 'industry', 'country',
+          'status', 'investmentPreferences', 'weights', 'companyCount',
+          'averageScore', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'projectId', 'userId', 'title', 'industry', 'subIndustry', 'country',
+          'status', 'investmentPreferences', 'weights', 'companyCount',
+          'averageScore', 'createdAt', 'updatedAt'
+        ])
+        && data.projectId == projectId
+        && isValidId(data.projectId)
+        && data.userId == request.auth.uid
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 180
+        && data.industry is string && data.industry.size() >= 1 && data.industry.size() <= 100
+        && (!('subIndustry' in data) || (data.subIndustry is string && data.subIndustry.size() <= 120))
+        && data.country is string && data.country.size() >= 1 && data.country.size() <= 100
+        && data.status in ['draft', 'discovering', 'completed', 'failed']
+        && data.investmentPreferences is map
+        && isValidWeightsMap(data.weights)
+        && data.companyCount is number && data.companyCount >= 0 && data.companyCount <= 50
+        && data.averageScore is number && data.averageScore >= 0 && data.averageScore <= 100
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCompany(data, companyId) {
+      return data.keys().hasAll([
+          'companyId', 'projectId', 'userId', 'companyName', 'country',
+          'industry', 'profileData', 'evidence', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'companyId', 'projectId', 'userId', 'companyName', 'website', 'country',
+          'industry', 'profileData', 'evidence', 'createdAt', 'updatedAt'
+        ])
+        && data.companyId == companyId
+        && isValidId(data.companyId)
+        && isValidId(data.projectId)
+        && data.userId == request.auth.uid
+        && data.companyName is string && data.companyName.size() >= 1 && data.companyName.size() <= 160
+        && (!('website' in data) || (data.website is string && data.website.size() <= 400))
+        && data.country is string && data.country.size() >= 1 && data.country.size() <= 100
+        && data.industry is string && data.industry.size() >= 1 && data.industry.size() <= 100
+        && data.profileData is map
+        && data.evidence is list && data.evidence.size() <= 30
+        && (data.evidence.size() == 0 || data.evidence[0] is map)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCompanyScore(data, scoreId) {
+      return data.keys().hasAll([
+          'scoreId', 'projectId', 'companyId', 'userId', 'criterionScores',
+          'weights', 'overallScore', 'dataCompleteness', 'confidence', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'scoreId', 'projectId', 'companyId', 'userId', 'criterionScores',
+          'weights', 'overallScore', 'dataCompleteness', 'confidence', 'createdAt', 'updatedAt'
+        ])
+        && data.scoreId == scoreId
+        && isValidId(data.scoreId)
+        && isValidId(data.projectId)
+        && isValidId(data.companyId)
+        && data.userId == request.auth.uid
+        && data.criterionScores is map
+        && isValidWeightsMap(data.weights)
+        && data.overallScore is number && data.overallScore >= 0 && data.overallScore <= 100
+        && data.dataCompleteness is number && data.dataCompleteness >= 0 && data.dataCompleteness <= 100
+        && data.confidence in ['High', 'Medium', 'Low']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidResearchReport(data, reportId) {
+      return data.keys().hasAll([
+          'reportId', 'userId', 'projectId', 'title', 'reportContent', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'reportId', 'userId', 'projectId', 'title', 'reportContent', 'createdAt', 'updatedAt'
+        ])
+        && data.reportId == reportId
+        && isValidId(data.reportId)
+        && isValidId(data.projectId)
+        && data.userId == request.auth.uid
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.reportContent is map
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Startup connection check document
+    match /test/connection {
+      allow get: if isSignedIn();
+      allow list, write: if false;
+    }
+
+    // Users collection (PII strictly isolated to verified owner)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'organization', 'updatedAt']);
+      allow delete: if isValidId(userId) && isOwner(userId);
+    }
+
+    // Research Projects
+    match /researchProjects/{projectId} {
+      allow get: if isValidId(projectId) && isVerifiedUser() && existing().userId == request.auth.uid;
+      allow list: if isVerifiedUser() && resource.data.userId == request.auth.uid;
+      allow create: if isValidId(projectId)
+        && isVerifiedUser()
+        && isValidResearchProject(incoming(), projectId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(projectId)
+        && isVerifiedUser()
+        && existing().userId == request.auth.uid
+        && existing().status != 'failed'
+        && isValidResearchProject(incoming(), projectId)
+        && incoming().projectId == existing().projectId
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (incoming().diff(existing()).affectedKeys().hasOnly(['status', 'companyCount', 'averageScore', 'updatedAt'])) ||
+          (incoming().diff(existing()).affectedKeys().hasOnly(['weights', 'averageScore', 'updatedAt'])) ||
+          (incoming().diff(existing()).affectedKeys().hasOnly(['title', 'updatedAt']))
+        );
+      allow delete: if isValidId(projectId) && isVerifiedUser() && existing().userId == request.auth.uid;
+    }
+
+    // Discovered Companies
+    match /companies/{companyId} {
+      allow get: if isValidId(companyId) && isVerifiedUser() && existing().userId == request.auth.uid;
+      allow list: if isVerifiedUser() && resource.data.userId == request.auth.uid;
+      allow create: if isValidId(companyId)
+        && isVerifiedUser()
+        && isValidCompany(incoming(), companyId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && ownsProject(incoming().projectId);
+      allow update: if isValidId(companyId)
+        && isVerifiedUser()
+        && existing().userId == request.auth.uid
+        && isValidCompany(incoming(), companyId)
+        && incoming().companyId == existing().companyId
+        && incoming().projectId == existing().projectId
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['website', 'profileData', 'evidence', 'updatedAt']);
+      allow delete: if isValidId(companyId) && isVerifiedUser() && existing().userId == request.auth.uid;
+    }
+
+    // Company Scores
+    match /companyScores/{scoreId} {
+      allow get: if isValidId(scoreId) && isVerifiedUser() && existing().userId == request.auth.uid;
+      allow list: if isVerifiedUser() && resource.data.userId == request.auth.uid;
+      allow create: if isValidId(scoreId)
+        && isVerifiedUser()
+        && isValidCompanyScore(incoming(), scoreId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && ownsProject(incoming().projectId);
+      allow update: if isValidId(scoreId)
+        && isVerifiedUser()
+        && existing().userId == request.auth.uid
+        && isValidCompanyScore(incoming(), scoreId)
+        && incoming().scoreId == existing().scoreId
+        && incoming().projectId == existing().projectId
+        && incoming().companyId == existing().companyId
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['criterionScores', 'weights', 'overallScore', 'dataCompleteness', 'confidence', 'updatedAt']);
+      allow delete: if isValidId(scoreId) && isVerifiedUser() && existing().userId == request.auth.uid;
+    }
+
+    // Research Reports
+    match /researchReports/{reportId} {
+      allow get: if isValidId(reportId) && isVerifiedUser() && existing().userId == request.auth.uid;
+      allow list: if isVerifiedUser() && resource.data.userId == request.auth.uid;
+      allow create: if isValidId(reportId)
+        && isVerifiedUser()
+        && isValidResearchReport(incoming(), reportId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && ownsProject(incoming().projectId);
+      allow update: if isValidId(reportId)
+        && isVerifiedUser()
+        && existing().userId == request.auth.uid
+        && isValidResearchReport(incoming(), reportId)
+        && incoming().reportId == existing().reportId
+        && incoming().projectId == existing().projectId
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'reportContent', 'updatedAt']);
+      allow delete: if isValidId(reportId) && isVerifiedUser() && existing().userId == request.auth.uid;
+    }
+  }
+}

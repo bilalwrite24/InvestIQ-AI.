@@ -1,0 +1,6 @@
+{
+  "name": "InvestIQ AI",
+  "description": "Generative AI-powered private company research, multi-criteria mathematical scoring, comparison, and investment decision-support platform.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
